@@ -1,0 +1,265 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SwingBot — Automated Swing Trading Bot
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 300
+    MemorySize: 512
+    Environment:
+      Variables:
+        AWS_REGION_NAME: ap-south-1
+        S3_BUCKET: !Ref TradeLogsBucket
+        IS_PAPER_TRADE: "true"
+
+# ── Parameters ────────────────────────────────────────────────────────────────
+Parameters:
+  StackName:
+    Type: String
+    Default: swingbot-stack
+
+# ── Lambda Functions ──────────────────────────────────────────────────────────
+Resources:
+
+  # ── Scanner ─────────────────────────────────────────────────────────────────
+  ScannerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-scanner
+      CodeUri: ../
+      Handler: lambda.scanner.handler.handler
+      Description: Scans NSE stocks and scores them every morning
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        MorningSchedule:
+          Type: Schedule
+          Properties:
+            # 9:00 AM IST = 3:30 AM UTC
+            Schedule: cron(30 3 ? * MON-FRI *)
+            Description: Morning stock scanner
+            Enabled: true
+
+  # ── Trader ──────────────────────────────────────────────────────────────────
+  TraderFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-trader
+      CodeUri: ../
+      Handler: lambda.trader.handler.handler
+      Description: Executes trades based on scan results
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        TradeSchedule:
+          Type: Schedule
+          Properties:
+            # 9:15 AM IST = 3:45 AM UTC
+            Schedule: cron(45 3 ? * MON-FRI *)
+            Description: Trade executor at market open
+            Enabled: true
+
+  # ── SL Tracker ──────────────────────────────────────────────────────────────
+  SLTrackerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-sl-tracker
+      CodeUri: ../
+      Handler: lambda.sl_tracker.handler.handler
+      Description: Tracks trailing stop losses every 5 minutes
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        SLPreMarketSchedule:
+          Type: Schedule
+          Properties:
+            # Once at 8:30 AM IST (3:00 UTC) — pre-market SL check
+            Schedule: cron(0 3 ? * MON-FRI *)
+            Description: SL tracker pre-market check at 8:30 AM IST
+            Enabled: true
+        SLSchedule:
+          Type: Schedule
+          Properties:
+            # Every 5 mins from 9:30 AM to 3:29 PM IST (4:00-10:00 UTC)
+            Schedule: cron(*/5 4-10 ? * MON-FRI *)
+            Description: SL tracker every 5 minutes during market hours
+            Enabled: true
+
+  # ── Telegram Bot ────────────────────────────────────────────────────────────
+  TelegramBotFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-telegram-bot
+      CodeUri: ../
+      Handler: lambda.telegram_bot.handler.handler
+      Description: Handles Telegram webhook commands
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        TelegramWebhook:
+          Type: Api
+          Properties:
+            Path: /webhook
+            Method: POST
+
+  # ── Daily Report ─────────────────────────────────────────────────────────────
+  DailyReportFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-daily-report
+      CodeUri: ../
+      Handler: lambda.telegram_bot.handler.handler
+      Description: Sends daily P&L report at 3:35 PM IST
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        DailyReportSchedule:
+          Type: Schedule
+          Properties:
+            # 3:35 PM IST = 10:05 AM UTC
+            Schedule: cron(5 10 ? * MON-FRI *)
+            Description: Daily P&L report
+            Input: '{"source": "daily_report"}'
+            Enabled: true
+
+  # ── Kite Proxy ───────────────────────────────────────────────────────────────
+  # ReservedConcurrency=1 guarantees only ONE container ever runs, so ALL Kite
+  # API calls originate from a single stable outbound IP.
+  # Whitelist that IP once in Kite Developer Console → works permanently.
+  KiteProxyFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-kite-proxy
+      CodeUri: ../
+      Handler: lambda.kite_proxy.handler.handler
+      Description: Kite API proxy — all Kite calls route here (single IP)
+      Role: !GetAtt SwingBotRole.Arn
+
+# ── DynamoDB Tables ───────────────────────────────────────────────────────────
+
+  TradesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: swingbot_trades
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trade_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trade_id
+          KeyType: HASH
+
+  SettingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: swingbot_settings
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: key
+          KeyType: HASH
+
+  ScanResultsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: swingbot_scan_results
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: scan_date
+          AttributeType: S
+      KeySchema:
+        - AttributeName: scan_date
+          KeyType: HASH
+
+# ── S3 Bucket ─────────────────────────────────────────────────────────────────
+
+  TradeLogsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "swingbot-trade-logs-${AWS::AccountId}"
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+# ── IAM Role (Least Privilege) ────────────────────────────────────────────────
+
+  SwingBotRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: swingbot-lambda-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SwingBotPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # DynamoDB access
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt TradesTable.Arn
+                  - !GetAtt SettingsTable.Arn
+                  - !GetAtt ScanResultsTable.Arn
+              # S3 access
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub "${TradeLogsBucket.Arn}/*"
+              # Secrets Manager
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:UpdateSecret
+                Resource:
+                  - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:swingbot/kite*"
+                  - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:swingbot/telegram*"
+              # Lambda invoke (scanner/trader/sl_tracker/telegram_bot → kite_proxy)
+              # Also: telegram_bot → scanner + trader (async retrade)
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:swingbot-kite-proxy"
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:swingbot-scanner"
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:swingbot-trader"
+
+# ── Outputs ───────────────────────────────────────────────────────────────────
+
+Outputs:
+  TelegramWebhookUrl:
+    Description: "Set this URL as your Telegram bot webhook"
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/webhook"
+  ScannerFunctionArn:
+    Value: !GetAtt ScannerFunction.Arn
+  TraderFunctionArn:
+    Value: !GetAtt TraderFunction.Arn
+  SLTrackerFunctionArn:
+    Value: !GetAtt SLTrackerFunction.Arn

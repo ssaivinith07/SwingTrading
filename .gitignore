@@ -1,0 +1,97 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+*.egg
+*.egg-info/
+dist/
+build/
+*.so
+.Python
+
+# ── Virtual environments ──────────────────────────────────────────────────────
+venv/
+.venv/
+env/
+.env/
+ENV/
+
+# ── AWS SAM build artefacts ───────────────────────────────────────────────────
+# Compiled Lambda packages — rebuilt by `sam build` every time
+.aws-sam/
+infra/.aws-sam/
+
+# ── AWS credentials & config ──────────────────────────────────────────────────
+# Never commit AWS keys or Secrets Manager values
+.aws/
+*.pem
+*.key
+secrets.json
+secrets*.json
+credentials.json
+
+# ── Environment / config files with secrets ──────────────────────────────────
+.env
+.env.*
+*.env
+local_settings.py
+
+# ── Kite access token ─────────────────────────────────────────────────────────
+# access_token is refreshed daily and stored in Secrets Manager, not on disk
+access_token.txt
+kite_token.txt
+
+# ── samconfig.toml ────────────────────────────────────────────────────────────
+# Contains your AWS account-specific S3 bucket and stack name.
+# Uncomment the next line to exclude it (leave commented to share defaults with team).
+# infra/samconfig.toml
+
+# ── Logs & temporary files ────────────────────────────────────────────────────
+*.log
+*.tmp
+*.temp
+logs/
+tmp/
+
+# ── OS generated files ────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V4
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ── IDE / editor files ────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ── Pytest / test artefacts ───────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── Node (if any tooling added later) ────────────────────────────────────────
+node_modules/
+npm-debug.log*
+
+# ── Terraform (if infra extended later) ──────────────────────────────────────
+*.tfstate
+*.tfstate.*
+.terraform/

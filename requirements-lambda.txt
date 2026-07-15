@@ -1,0 +1,13 @@
+# Lambda requirements — excludes Windows-only packages (pywin32)
+# kiteconnect is installed without its dependencies, then deps listed manually
+six>=1.11.0
+requests>=2.31.0
+pyOpenSSL>=17.5.0
+service-identity>=18.1.0
+python-dateutil>=2.6.1
+autobahn==19.11.2
+kiteconnect==5.0.1 --no-deps
+
+pandas>=2.3.2
+pandas_ta==0.4.71b0
+boto3>=1.34.84
