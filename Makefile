@@ -9,9 +9,9 @@ define build_function
 	pip install --target "$(1)" --no-deps kiteconnect==5.0.1
 	powershell -Command "$$f='$(1)\kiteconnect\__init__.py'; (Get-Content $$f) | Where-Object { $$_ -notmatch 'KiteTicker' } | Set-Content $$f"
 	pip install --target "$(1)" --no-deps "pandas_ta==0.4.71b0"
-	pip install --target "$(1)" \
+	pip install --target "$(1)" --upgrade --no-cache-dir \
 		six \
-		requests \
+		"requests>=2.31.0" \
 		"pyOpenSSL<26.1" \
 		service-identity \
 		python-dateutil \
