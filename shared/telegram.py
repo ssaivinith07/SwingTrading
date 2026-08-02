@@ -33,22 +33,29 @@ def _get_creds() -> dict:
 
 
 def _send(text: str) -> None:
-    """Post a message to the configured Telegram chat."""
+    """Post a message to the configured Telegram chat(s)."""
     creds = _get_creds()
     url = _TELEGRAM_API.format(token=creds["bot_token"])
-    payload = {
-        "chat_id": creds["chat_id"],
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    try:
-        resp = requests.post(url, json=payload, timeout=10)
-        if not resp.ok:
-            logger.error("Telegram send failed: %s | body: %s", resp.status_code, resp.text)
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        logger.error("Telegram send failed: %s", e)
+    raw_chat_id = creds.get("chat_id", "")
+    if isinstance(raw_chat_id, list):
+        chat_ids = [str(c).strip() for c in raw_chat_id if str(c).strip()]
+    else:
+        chat_ids = [c.strip() for c in str(raw_chat_id).split(",") if c.strip()]
+
+    for cid in chat_ids:
+        payload = {
+            "chat_id": cid,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        try:
+            resp = requests.post(url, json=payload, timeout=10)
+            if not resp.ok:
+                logger.error("Telegram send failed for chat_id %s: %s | body: %s", cid, resp.status_code, resp.text)
+            resp.raise_for_status()
+        except requests.RequestException as e:
+            logger.error("Telegram send failed for chat_id %s: %s", cid, e)
 
 
 # ── Message Formatters ────────────────────────────────────────────────────────

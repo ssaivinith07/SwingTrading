@@ -85,13 +85,17 @@ def handler(event, context):
     if not text:
         return {"statusCode": 200, "body": "OK"}
 
-    # ── Auth: only allow the configured owner chat_id ──────────────────────
+    # ── Auth: only allow configured owner/group chat_ids ───────────────────
     try:
-        allowed_chat_id = str(_get_creds().get("chat_id", ""))
+        raw_allowed = _get_creds().get("chat_id", "")
+        if isinstance(raw_allowed, list):
+            allowed_chat_ids = [str(c).strip() for c in raw_allowed if str(c).strip()]
+        else:
+            allowed_chat_ids = [c.strip() for c in str(raw_allowed).split(",") if c.strip()]
     except Exception:
-        allowed_chat_id = ""
+        allowed_chat_ids = []
 
-    if not allowed_chat_id or chat_id != allowed_chat_id:
+    if not allowed_chat_ids or chat_id not in allowed_chat_ids:
         logger.warning("Unauthorized access attempt from chat_id=%s", chat_id)
         return {"statusCode": 200, "body": "OK"}
     # ───────────────────────────────────────────────────────────────────────

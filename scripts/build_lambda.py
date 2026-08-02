@@ -61,7 +61,7 @@ def build_function(name: str):
         shutil.rmtree(func_dir)
     os.makedirs(func_dir, exist_ok=True)
 
-    pip = [sys.executable, "-m", "pip", "install", "--target", func_dir, "--upgrade", "--quiet"]
+    pip = [sys.executable, "-m", "pip", "install", "--target", func_dir, "--upgrade", "--no-cache-dir", "--quiet"]
 
     # Install kiteconnect without its Windows-only transitive deps
     for pkg in NO_DEPS_PACKAGES:
