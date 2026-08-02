@@ -88,6 +88,97 @@ def generate_access_token(request_token: str) -> str:
         raise
 
 
+def auto_login(creds: dict) -> str:
+    """Performs fully automated Zerodha login using stored TOTP secret."""
+    import re
+    from urllib.parse import urlparse, parse_qs
+    import requests
+    import pyotp
+
+    api_key = creds["api_key"]
+    api_secret = creds["api_secret"]
+    user_id = creds["user_id"]
+    password = creds["password"]
+    totp_secret = creds["totp_secret"]
+
+    logger.info("Attempting automated Zerodha login...")
+    session = requests.Session()
+
+    # Step 1: Submit credentials
+    res1 = session.post(
+        "https://kite.zerodha.com/api/login",
+        data={"user_id": user_id, "password": password},
+        headers={"User-Agent": "Mozilla/5.0"}
+    ).json()
+
+    if res1.get("status") != "success":
+        raise Exception(f"Login failed: {res1.get('message', res1)}")
+
+    request_id = res1["data"]["request_id"]
+
+    # Step 2: Clean and pad Base32 TOTP secret if needed
+    totp_secret_clean = totp_secret.replace(" ", "").replace("-", "").upper()
+    missing_padding = len(totp_secret_clean) % 8
+    if missing_padding:
+        totp_secret_clean += "=" * (8 - missing_padding)
+
+    try:
+        totp = pyotp.TOTP(totp_secret_clean)
+        twofa_code = totp.now()
+    except Exception:
+        clean_raw = totp_secret.replace(" ", "").replace("-", "").upper()
+        if len(clean_raw) == 25:
+            totp = pyotp.TOTP(clean_raw[:24])
+            twofa_code = totp.now()
+        else:
+            raise
+
+    # Step 3: Submit 2FA TOTP
+    res2 = session.post(
+        "https://kite.zerodha.com/api/twofa",
+        data={
+            "user_id": user_id,
+            "request_id": request_id,
+            "twofa_value": twofa_code,
+            "twofa_type": "totp"
+        },
+        headers={"User-Agent": "Mozilla/5.0"}
+    ).json()
+
+    if res2.get("status") != "success":
+        raise Exception(f"2FA verification failed: {res2.get('message', res2)}")
+
+    # Step 4: OAuth Login to get request_token (2-hop redirect)
+    auth_url = f"https://kite.zerodha.com/connect/login?api_key={api_key}&v=3"
+    res3 = session.get(auth_url, allow_redirects=False, headers={"User-Agent": "Mozilla/5.0"})
+    location = res3.headers.get("Location", "")
+
+    if "connect/finish" in location:
+        finish_url = location if location.startswith("http") else f"https://kite.zerodha.com{location}"
+        res4 = session.get(finish_url, allow_redirects=False, headers={"User-Agent": "Mozilla/5.0"})
+        location = res4.headers.get("Location", "")
+
+    parsed = urlparse(location)
+    request_token = parse_qs(parsed.query).get("request_token", [None])[0]
+
+    if not request_token:
+        match = re.search(r"request_token=([a-zA-Z0-9]+)", location)
+        if match:
+            request_token = match.group(1)
+
+    if not request_token:
+        raise Exception(f"Failed to retrieve request_token from redirect: {location}")
+
+    # Step 5: Exchange request_token for access_token
+    kite = KiteConnect(api_key=api_key)
+    data = kite.generate_session(request_token, api_secret=api_secret)
+    access_token = data["access_token"]
+
+    _update_secret(SECRET_KITE, "access_token", access_token)
+    return access_token
+
+
+
 # ── Dynamic Stock Universe ───────────────────────────────────────────────────
 
 # NSE publishes live index CSVs — updated on every reconstitution (Mar/Sep)

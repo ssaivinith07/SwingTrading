@@ -32,23 +32,50 @@ def _get_creds() -> dict:
         raise
 
 
-def _send(text: str) -> None:
-    """Post a message to the configured Telegram chat."""
+def _send(text: str, target_chat_id: str | None = None) -> None:
+    """Post a message to the configured Telegram chat(s)."""
     creds = _get_creds()
     url = _TELEGRAM_API.format(token=creds["bot_token"])
-    payload = {
-        "chat_id": creds["chat_id"],
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    try:
-        resp = requests.post(url, json=payload, timeout=10)
-        if not resp.ok:
-            logger.error("Telegram send failed: %s | body: %s", resp.status_code, resp.text)
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        logger.error("Telegram send failed: %s", e)
+
+    if target_chat_id:
+        chat_ids = [target_chat_id]
+    else:
+        raw_ids = str(creds.get("chat_id", ""))
+        chat_ids = [c.strip() for c in raw_ids.split(",") if c.strip()]
+
+    for cid in chat_ids:
+        payload = {
+            "chat_id": cid,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        try:
+            resp = requests.post(url, json=payload, timeout=10)
+            if not resp.ok:
+                logger.error("Telegram send failed for chat_id %s: %s | body: %s", cid, resp.status_code, resp.text)
+        except requests.RequestException as e:
+            logger.error("Error posting to Telegram for chat_id %s: %s", cid, e)
+
+
+def send_message(text: str, target_chat_id: str | None = None) -> None:
+    _send(text, target_chat_id=target_chat_id)
+
+
+def send_info(text: str, target_chat_id: str | None = None) -> None:
+    _send(f"ℹ️ <b>SwingBot Info</b>\n\n{text}", target_chat_id=target_chat_id)
+
+
+def send_success(text: str, target_chat_id: str | None = None) -> None:
+    _send(f"✅ <b>SwingBot Success</b>\n\n{text}", target_chat_id=target_chat_id)
+
+
+def send_warning(text: str, target_chat_id: str | None = None) -> None:
+    _send(f"⚠️ <b>SwingBot Warning</b>\n\n{text}", target_chat_id=target_chat_id)
+
+
+def send_error(text: str, target_chat_id: str | None = None) -> None:
+    _send(f"🚨 <b>SwingBot ERROR</b>\n\n{text}", target_chat_id=target_chat_id)
 
 
 # ── Message Formatters ────────────────────────────────────────────────────────

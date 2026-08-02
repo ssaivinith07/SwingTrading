@@ -85,16 +85,17 @@ def handler(event, context):
     if not text:
         return {"statusCode": 200, "body": "OK"}
 
-    # ── Auth: only allow the configured owner chat_id ──────────────────────
+    # ── Auth: allow any configured owner chat_id in comma-separated list ───
     try:
-        allowed_chat_id = str(_get_creds().get("chat_id", ""))
+        allowed_chat_ids = [c.strip() for c in str(_get_creds().get("chat_id", "")).split(",") if c.strip()]
     except Exception:
-        allowed_chat_id = ""
+        allowed_chat_ids = []
 
-    if not allowed_chat_id or chat_id != allowed_chat_id:
+    if not allowed_chat_ids or chat_id not in allowed_chat_ids:
         logger.warning("Unauthorized access attempt from chat_id=%s", chat_id)
         return {"statusCode": 200, "body": "OK"}
     # ───────────────────────────────────────────────────────────────────────
+
 
     logger.info("Telegram command received: %s", text)
 
