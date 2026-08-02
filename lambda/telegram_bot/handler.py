@@ -644,14 +644,16 @@ def _cmd_settings() -> None:
     bot_enabled = get_setting("bot_enabled")
     bot_enabled = True if bot_enabled is None else bool(bot_enabled)
     max_price_val = get_setting("max_stock_price")
-    from config.settings import MAX_STOCK_PRICE as _MAX_STOCK_PRICE_DEFAULT
+    from config.settings import MAX_STOCK_PRICE as _MAX_STOCK_PRICE_DEFAULT, STRATEGIES_ENABLED, MAX_POSITIONS_PER_STRATEGY
     max_price = float(max_price_val) if max_price_val is not None else float(_MAX_STOCK_PRICE_DEFAULT)
     msg = (
         f"⚙️ <b>Bot Settings</b>\n"
         f"Bot Enabled: {'✅ YES' if bot_enabled else '🔴 NO (cost-cutter active)'}\n"
+        f"Active Strategies: {', '.join(STRATEGIES_ENABLED)}\n"
+        f"Max Pos / Strategy: {MAX_POSITIONS_PER_STRATEGY}\n"
         f"Kite available: ₹{available:,.2f}\n"
         f"Capital base: ₹{capital:,.2f}\n"
-        f"Max Positions: {_max_positions()}\n"
+        f"Max Positions (Global): {_max_positions()}\n"
         f"Risk Per Trade: {_risk_pct()}%\n"
         f"Max Stock Price: ₹{max_price:,.0f}\n"
         f"Paper Trade: {'ON' if _is_paper_trade() else 'OFF'}\n"

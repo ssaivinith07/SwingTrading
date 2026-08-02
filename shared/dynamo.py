@@ -148,6 +148,14 @@ def scan_open_trades() -> list[dict]:
     return [_from_decimal(item) for item in resp.get("Items", [])]
 
 
+def scan_open_trades_by_strategy(strategy_id: str) -> list[dict]:
+    """Return all open trades for a specific strategy_id."""
+    resp = _table(TABLE_TRADES).scan(
+        FilterExpression=Attr("status").eq("open") & Attr("strategy_id").eq(strategy_id)
+    )
+    return [_from_decimal(item) for item in resp.get("Items", [])]
+
+
 def get_trades_for_today() -> list[dict]:
     """Return all trades entered today (used for daily report)."""
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")

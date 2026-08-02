@@ -76,20 +76,42 @@ def handler(event, context):
             ltp_map = {}
         send_morning_positions(open_trades, ltp_map)
 
-    candidates = get_scan_results(today_str)
+    raw_candidates = get_scan_results(today_str)
 
-    if not candidates:
+    if not raw_candidates:
         logger.info("No scan results for %s — nothing to trade", today_str)
         return {"status": "no_candidates"}
 
+    # Normalize candidates into list of (candidate_dict, strategy_id) tuples
+    candidate_items = []
+    if isinstance(raw_candidates, dict):
+        for strat_id, items in raw_candidates.items():
+            if isinstance(items, list):
+                for item in items:
+                    candidate_items.append((item, strat_id))
+    elif isinstance(raw_candidates, list):
+        for item in raw_candidates:
+            candidate_items.append((item, item.get("strategy_id", "momentum")))
+
     trades_placed = 0
 
-    for candidate in candidates:
+    from config.settings import MAX_POSITIONS_PER_STRATEGY
+    from shared.dynamo import scan_open_trades_by_strategy
+    from shared.strategies.registry import get_strategy
+
+    for candidate, strat_id in candidate_items:
         symbol = candidate["symbol"]
         score = candidate["score"]
 
         try:
-            # Duplicate check
+            # Per-strategy position cap check
+            strat_open_trades = scan_open_trades_by_strategy(strat_id)
+            if len(strat_open_trades) >= MAX_POSITIONS_PER_STRATEGY:
+                logger.info("Strategy %s reached max position limit (%d) — skip %s",
+                            strat_id, MAX_POSITIONS_PER_STRATEGY, symbol)
+                continue
+
+            # Duplicate check across all open trades
             if symbol_has_open_trade(symbol):
                 logger.info("%s: already have open position — skip", symbol)
                 continue
@@ -100,12 +122,10 @@ def handler(event, context):
                 continue
 
             df = compute_indicators(df)
-            if not passes_entry_filter(df, score):
-                logger.info("%s: failed entry filter at execution time", symbol)
+            if not passes_entry_filter(df, score, strategy_id=strat_id):
+                logger.info("%s: failed entry filter at execution time for strategy %s", symbol, strat_id)
                 continue
 
-            # Use live LTP as entry price — yesterday's close is stale at 9:15 AM
-            # (stock may have gapped up/down, making SL/targets based on close incorrect)
             try:
                 ltp_data = invoke_kite("ltp", [f"NSE:{symbol}"])
                 entry_price = float(ltp_data[f"NSE:{symbol}"]["last_price"])
@@ -116,7 +136,6 @@ def handler(event, context):
                 logger.warning("%s: LTP fetch failed (%s), falling back to close price", symbol, e)
                 entry_price = float(df["close"].iloc[-1])
 
-            # Skip stocks above the max price threshold
             max_price = _max_stock_price()
             if entry_price > max_price:
                 logger.info("%s: price ₹%.2f exceeds max_stock_price ₹%.2f — skip",
@@ -124,30 +143,25 @@ def handler(event, context):
                 continue
 
             if not can_open_new_trade(entry_price):
-                logger.info("Cannot open trade for %s — capital/position limit", symbol)
-                break  # No point checking more if capital is exhausted
+                logger.info("Cannot open trade for %s — capital/global position limit", symbol)
+                break
 
             qty = calculate_position_size(entry_price, get_available_capital())
             if qty < 1:
                 logger.info("%s: quantity rounded to 0 — skip", symbol)
                 continue
 
-            targets = calculate_targets(entry_price)
+            targets = calculate_targets(entry_price, strategy_id=strat_id)
 
-            trade_id = str(uuid.uuid4())
+            trade_id = f"{strat_id.upper()}-{symbol}-{uuid.uuid4().hex[:6]}"
             entry_time = datetime.now(IST).isoformat()
 
-            # ── Place buy order ───────────────────────────────────────────────
             kite_order_id = _place_buy_order(symbol, qty, entry_price)
 
-            # ── Tranche quantities ────────────────────────────────────────────
-            # Fix #3: ensure t3_qty never goes negative (can happen when qty=2).
-            # Skip tranches with qty<1 to avoid GTT rejection from Kite.
             t1_qty = max(1, int(qty * TRANCHE_1_QTY_PCT / 100))
             t2_qty = max(1, int(qty * TRANCHE_2_QTY_PCT / 100))
             t3_qty = max(0, qty - t1_qty - t2_qty)
 
-            # If qty is too small for all 3 tranches, collapse into fewer
             if t3_qty == 0 and t2_qty > 1:
                 t2_qty -= 1
                 t3_qty = 1
@@ -158,6 +172,7 @@ def handler(event, context):
 
             trade = {
                 "trade_id": trade_id,
+                "strategy_id": strat_id,
                 "symbol": symbol,
                 "entry_price": entry_price,
                 "quantity": qty,

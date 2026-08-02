@@ -32,6 +32,10 @@ TRAILING_SL_LEVELS = [
     {"price_rise_pct": 10, "trail_to_pct": 5},
 ]
 
+# ── Strategy Configuration ───────────────────────────────────────────────────
+STRATEGIES_ENABLED = ["momentum", "mean_reversion", "breakout"]
+MAX_POSITIONS_PER_STRATEGY = 2
+
 # ── Scoring Thresholds ────────────────────────────────────────────────────────
 # PLACEHOLDER VALUES — see shared/indicators.py score_stock() / passes_entry_filter()
 # to implement your own entry logic and matching thresholds.

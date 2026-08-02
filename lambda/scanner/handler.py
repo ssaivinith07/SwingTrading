@@ -49,13 +49,17 @@ def handler(event, context):
         return {"status": "paused"}
 
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    # Fetch candles for last 100 trading days (approx 140 calendar days)
     to_date = datetime.now(IST).date()
     from_date = to_date - timedelta(days=140)
 
     universe = get_stock_universe(fallback=STOCK_UNIVERSE)
-    logger.info("Scanning %d symbols", len(universe))
-    scored = []
+    logger.info("Scanning %d symbols across all active strategies", len(universe))
+    
+    from shared.strategies.registry import get_all_strategies
+    strategies = get_all_strategies()
+
+    # Dictionary mapping strategy_id -> list of candidate dicts
+    strategy_candidates = {strat.strategy_id: [] for strat in strategies}
 
     for symbol in universe:
         try:
@@ -71,64 +75,51 @@ def handler(event, context):
                 interval="day",
             )
             if not candles or len(candles) < 60:
-                logger.debug("%s: not enough candles (%d)", symbol, len(candles) if candles else 0)
                 continue
 
             df = pd.DataFrame(candles)
             df = df.rename(columns={"date": "date", "open": "open", "high": "high",
                                      "low": "low", "close": "close", "volume": "volume"})
             df = compute_indicators(df)
-            s = score_stock(df, symbol)
 
-            # PLACEHOLDER — signal labels shown in the Telegram scan message.
-            # Mirror whatever conditions you implement in score_stock().
-            last = df.iloc[-1]
-            prev = df.iloc[-2]
-            signals = []
-            if "RSI_14" in df.columns:
-                rsi = float(last["RSI_14"])
-                if RSI_MIN <= rsi <= RSI_MAX:
-                    signals.append("RSI✓")
-            if "MACD_12_26_9" in df.columns and "MACDs_12_26_9" in df.columns:
-                if float(last["MACD_12_26_9"]) > float(last["MACDs_12_26_9"]) and \
-                   float(prev["MACD_12_26_9"]) <= float(prev["MACDs_12_26_9"]):
-                    signals.append("MACD✗")  # fresh crossover
-                elif float(last["MACDh_12_26_9"]) > 0:
-                    signals.append("MACD+")
-            if "EMA_20" in df.columns and "EMA_50" in df.columns:
-                price = float(last["close"])
-                if price > float(last["EMA_20"]) > float(last["EMA_50"]):
-                    signals.append("EMA✓")
-            if "ADX_14" in df.columns and float(last["ADX_14"]) > 25:
-                signals.append("ADX✓")
-            avg_vol = df["volume"].tail(20).mean()
-            if avg_vol > 0 and float(last["volume"]) > avg_vol * VOLUME_SPIKE_RATIO:
-                signals.append("VOL✓")
-
-            scored.append({
-                "symbol": symbol,
-                "score": s,
-                "price": round(float(df["close"].iloc[-1]), 2),
-                "rsi": round(float(df["RSI_14"].iloc[-1]), 2) if "RSI_14" in df.columns else None,
-                "signals": signals,
-            })
+            # Score symbol against each strategy
+            for strat in strategies:
+                score = strat.score_stock(df, symbol)
+                if score >= strat.min_score_for_entry:
+                    signals = strat.get_signal_labels(df)
+                    strategy_candidates[strat.strategy_id].append({
+                        "symbol": symbol,
+                        "score": score,
+                        "strategy_id": strat.strategy_id,
+                        "price": round(float(df["close"].iloc[-1]), 2),
+                        "rsi": round(float(df["RSI_14"].iloc[-1]), 2) if "RSI_14" in df.columns else None,
+                        "signals": signals,
+                    })
 
         except Exception as e:
             logger.warning("Error scanning %s: %s", symbol, e)
 
-    # Sort by score descending, take top 10
-    scored.sort(key=lambda x: x["score"], reverse=True)
-    top10 = scored[:10]
+    # Sort each strategy's candidates and take top 10
+    final_results = {}
+    top_momentum = []
+
+    for strat_id, candidates in strategy_candidates.items():
+        candidates.sort(key=lambda x: x["score"], reverse=True)
+        top10 = candidates[:10]
+        final_results[strat_id] = top10
+        if strat_id == "momentum":
+            top_momentum = top10
 
     now_str = datetime.now(IST).isoformat()
-    save_scan_results(scan_date=today_str, results=_to_dynamo_safe(top10), timestamp=now_str)
-    send_scan_results(top10)
+    # Save combined strategy results to DynamoDB
+    save_scan_results(scan_date=today_str, results=_to_dynamo_safe(final_results), timestamp=now_str)
+    
+    # Notify telegram with momentum (or primary strategy) scan results
+    send_scan_results(top_momentum if top_momentum else (list(final_results.values())[0] if final_results else []))
 
-    logger.info("Scan complete. Top symbol=%s score=%d",
-                top10[0]["symbol"] if top10 else "None",
-                top10[0]["score"] if top10 else 0)
+    logger.info("Multi-strategy scan complete for %s. Strategies scanned: %s", today_str, list(final_results.keys()))
 
-    return {"status": "ok", "scan_date": today_str, "top_count": len(top10)}
+    return {"status": "ok", "scan_date": today_str, "strategies": list(final_results.keys())}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
