@@ -410,6 +410,7 @@ All times are IST (UTC+5:30). Runs **weekdays only (Mon–Fri)**.
 | Lambda | IST Time | UTC Cron | Purpose |
 |--------|---------|----------|---------|
 | ScannerFunction | 9:00 AM | `cron(30 3 ? * MON-FRI *)` | Score all stocks, save top 10 to DynamoDB |
+| KiteLoginFunction | 7:45 AM | `cron(15 2 ? * MON-FRI *)` | Daily Zerodha login & access_token refresh |
 | TraderFunction | 9:15 AM | `cron(45 3 ? * MON-FRI *)` | Read scan results, place buy orders |
 | SLTrackerFunction | Every 5 min, 8:30 AM–4:00 PM | `cron(*/5 3-10 ? * MON-FRI *)` | Check trailing SL, trigger exits |
 | DailyReportFunction | 3:35 PM | `cron(5 10 ? * MON-FRI *)` | Send P&L report to Telegram |

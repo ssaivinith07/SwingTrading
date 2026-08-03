@@ -182,18 +182,24 @@ def _cmd_status() -> None:
     open_trades = scan_open_trades()
     symbols = [t["symbol"] for t in open_trades]
 
-    # Enrich with current LTP
+    # Enrich with current LTP (with 1 retry attempt on failure)
     if symbols:
-        try:
-            nse_symbols = [f"NSE:{s}" for s in symbols]
-            quotes = invoke_kite("ltp", nse_symbols)
-            for t in open_trades:
-                ltp = quotes.get(f"NSE:{t['symbol']}", {}).get("last_price", 0.0)
-                t["ltp"] = ltp
-                ep = float(t["entry_price"])
-                t["pnl_pct"] = round(((ltp - ep) / ep) * 100, 2) if ep > 0 else 0.0
-        except Exception as e:
-            logger.warning("Could not fetch LTP for status: %s", e)
+        max_retries = 1
+        for attempt in range(1 + max_retries):
+            try:
+                nse_symbols = [f"NSE:{s}" for s in symbols]
+                quotes = invoke_kite("ltp", nse_symbols)
+                for t in open_trades:
+                    ltp = quotes.get(f"NSE:{t['symbol']}", {}).get("last_price", 0.0)
+                    t["ltp"] = ltp
+                    ep = float(t["entry_price"])
+                    t["pnl_pct"] = round(((ltp - ep) / ep) * 100, 2) if ep > 0 else 0.0
+                break  # Succeeded, exit retry loop
+            except Exception as e:
+                logger.warning("Could not fetch LTP for status (attempt %d/%d): %s", attempt + 1, 1 + max_retries, e)
+                if attempt < max_retries:
+                    import time
+                    time.sleep(1)
 
     send_status(open_trades)
 
@@ -429,6 +435,22 @@ def _cmd_retrade() -> None:
         )
     except Exception as e:
         send_error(f"Retrade invoke error: {e}")
+
+
+def _cmd_login() -> None:
+    """Manually trigger Kite auto login Lambda in background."""
+    import boto3
+    from config.settings import REGION
+    send_info("🔑 Triggering manual Kite login...")
+    try:
+        lm = boto3.client("lambda", region_name=REGION)
+        lm.invoke(
+            FunctionName="swingbot-kite-login",
+            InvocationType="Event",
+            Payload=b"{}",
+        )
+    except Exception as e:
+        send_error(f"Login invoke error: {e}")
 
 
 def _cmd_healthcheck() -> None:

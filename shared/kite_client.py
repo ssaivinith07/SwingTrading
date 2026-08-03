@@ -237,12 +237,15 @@ def get_stock_universe(fallback: list[str] | None = None) -> list[str]:
 
 # ── Safe API Wrapper ──────────────────────────────────────────────────────────
 
-_PERMANENT_ERRORS = (
-    "No IPs configured",
-    "Invalid `api_key`",
+_TOKEN_ERRORS = (
     "Invalid `access_token`",
     "Incorrect `api_key` or `access_token`",
     "TokenException",
+)
+
+_PERMANENT_ERRORS = (
+    "No IPs configured",
+    "Invalid `api_key`",
     "PermissionException",
 )
 
@@ -250,17 +253,34 @@ _PERMANENT_ERRORS = (
 def kite_call(fn, *args, retries: int = 3, backoff: float = 2.0, **kwargs):
     """
     Call a KiteConnect method with exponential backoff on transient errors.
-    Permanent errors (IP restriction, bad token, permission denied) are NOT
-    retried — they fail immediately to avoid spam loops.
-    Sends Telegram alert and re-raises on final failure.
+    If a token error occurs (bad/expired access token), attempts automatic token
+    refresh via auto_login and retries 1 time before raising an error.
     """
+    token_relogin_attempted = False
+
     for attempt in range(1, retries + 1):
         try:
             return fn(*args, **kwargs)
         except KiteException as e:
             err_str = str(e)
-            # Permanent config/auth errors — retrying won't help, fail fast
-            if any(p in err_str for p in _PERMANENT_ERRORS):
+
+            # Check if this is an expired/invalid token error and retry once after auto_login
+            if any(t_err in err_str for t_err in _TOKEN_ERRORS) and not token_relogin_attempted:
+                token_relogin_attempted = True
+                logger.warning("Kite API token error: %s — attempting auto-login refresh & retry (1/1)...", e)
+                try:
+                    creds = _get_secret(SECRET_KITE)
+                    if creds.get("user_id") and creds.get("password") and creds.get("totp_secret"):
+                        new_token = auto_login(creds)
+                        if hasattr(fn, "__self__") and hasattr(fn.__self__, "set_access_token"):
+                            fn.__self__.set_access_token(new_token)
+                        logger.info("Auto-login token refresh successful during API call retry")
+                        return fn(*args, **kwargs)
+                except Exception as relogin_err:
+                    logger.error("Auto-login token refresh during API retry failed: %s", relogin_err)
+
+            # Permanent errors (IP restriction, bad api_key, permission denied, or repeated token failure)
+            if any(p in err_str for p in _PERMANENT_ERRORS) or any(t_err in err_str for t_err in _TOKEN_ERRORS):
                 msg = f"Kite API permanent error (not retrying): {e}"
                 logger.error(msg)
                 send_error(msg)

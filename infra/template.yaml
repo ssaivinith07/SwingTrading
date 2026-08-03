@@ -37,8 +37,10 @@ Resources:
         LoginSchedule:
           Type: Schedule
           Properties:
-            # 6:15 AM IST = 00:45 AM UTC
-            Schedule: cron(45 0 ? * MON-FRI *)
+            # 7:45 AM IST = 2:15 AM UTC
+            Schedule: cron(15 2 ? * MON-FRI *)
+            RetryPolicy:
+              MaximumRetryAttempts: 1
 
             Description: Daily Zerodha Kite login & token refresh
             Enabled: true
