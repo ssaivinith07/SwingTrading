@@ -197,7 +197,7 @@ After first deploy, seed the default settings into DynamoDB:
 
 ```powershell
 aws dynamodb put-item --table-name swingbot_settings --region ap-south-1 `
-  --item '{"setting_key":{"S":"capital"},"value":{"N":"10000"}}'
+  --item '{"setting_key":{"S":"capital"},"value":{"N":"100000"}}'
 
 aws dynamodb put-item --table-name swingbot_settings --region ap-south-1 `
   --item '{"setting_key":{"S":"is_paused"},"value":{"BOOL":false}}'
@@ -386,7 +386,7 @@ All defaults are in `config/settings.py`. **Runtime settings** (changeable witho
 
 | Setting | Default | Change via |
 |---------|---------|-----------|
-| `capital` | ₹10,000 | `/capital AMT` |
+| `capital` | ₹1,00,000 | `/capital AMT` |
 | `paper_trade` | `true` | `/set paper on\|off` |
 | `max_positions` | 5 | `/set maxpos N` |
 | `risk_pct` | 2% | `/set risk N` |

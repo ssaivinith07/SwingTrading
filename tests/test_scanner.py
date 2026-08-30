@@ -90,25 +90,25 @@ class TestScoreStock:
 
 class TestCalculatePositionSize:
     def test_basic_sizing(self):
-        # capital=10000, risk=2%, entry=500, hard_sl=3%
-        # max_risk = 200, risk_per_share = 15, qty = 13
-        qty = calculate_position_size(entry_price=500.0, capital=10_000.0)
-        assert qty == 13
+        # capital=100000, risk=2%, entry=500, hard_sl=3%
+        # max_risk = 2000, risk_per_share = 15, risk_qty = 133, max_cost_cap = 40 (20% of 100k)
+        qty = calculate_position_size(entry_price=500.0, capital=100_000.0)
+        assert qty == 40
 
     def test_zero_entry_price(self):
-        assert calculate_position_size(entry_price=0, capital=10_000) == 0
+        assert calculate_position_size(entry_price=0, capital=100_000) == 0
 
     def test_zero_capital(self):
         assert calculate_position_size(entry_price=500, capital=0) == 0
 
     def test_large_capital(self):
-        qty = calculate_position_size(entry_price=1000.0, capital=1_00_000.0)
-        # max_risk = 2000, risk_per_share = 30, qty = 66
-        assert qty == 66
+        qty = calculate_position_size(entry_price=1000.0, capital=100_000.0)
+        # max_risk = 2000, risk_per_share = 30, risk_qty = 66, max_cost_cap = 20 (20% of 100k)
+        assert qty == 20
 
     def test_minimum_one_share(self):
         # Very high price, tiny capital: qty could be 0
-        qty = calculate_position_size(entry_price=50_000.0, capital=10_000.0)
+        qty = calculate_position_size(entry_price=50_000.0, capital=100_000.0)
         assert qty >= 0  # may be 0 if truly unaffordable
 
 
