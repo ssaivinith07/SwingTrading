@@ -6,7 +6,7 @@ PAPER_TRADE = os.environ.get("IS_PAPER_TRADE", "true").lower() == "true"
 TIMEZONE = "Asia/Kolkata"
 
 # ── Capital Defaults ──────────────────────────────────────────────────────────
-INITIAL_CAPITAL = 100_000
+INITIAL_CAPITAL = 10_000
 MAX_POSITIONS = 5
 RISK_PER_TRADE_PCT = 2          # % of capital risked per trade
 HARD_SL_PCT = 3                 # Hard stop loss %

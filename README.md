@@ -197,7 +197,7 @@ After first deploy, seed the default settings into DynamoDB:
 
 ```powershell
 aws dynamodb put-item --table-name swingbot_settings --region ap-south-1 `
-  --item '{"setting_key":{"S":"capital"},"value":{"N":"100000"}}'
+  --item '{"setting_key":{"S":"capital"},"value":{"N":"10000"}}'
 
 aws dynamodb put-item --table-name swingbot_settings --region ap-south-1 `
   --item '{"setting_key":{"S":"is_paused"},"value":{"BOOL":false}}'
@@ -386,7 +386,7 @@ All defaults are in `config/settings.py`. **Runtime settings** (changeable witho
 
 | Setting | Default | Change via |
 |---------|---------|-----------|
-| `capital` | ₹1,00,000 | `/capital AMT` |
+| `capital` | ₹10,000 | `/capital AMT` |
 | `paper_trade` | `true` | `/set paper on\|off` |
 | `max_positions` | 5 | `/set maxpos N` |
 | `risk_pct` | 2% | `/set risk N` |
@@ -410,7 +410,6 @@ All times are IST (UTC+5:30). Runs **weekdays only (Mon–Fri)**.
 | Lambda | IST Time | UTC Cron | Purpose |
 |--------|---------|----------|---------|
 | ScannerFunction | 9:00 AM | `cron(30 3 ? * MON-FRI *)` | Score all stocks, save top 10 to DynamoDB |
-| KiteLoginFunction | 7:45 AM | `cron(15 2 ? * MON-FRI *)` | Daily Zerodha login & access_token refresh |
 | TraderFunction | 9:15 AM | `cron(45 3 ? * MON-FRI *)` | Read scan results, place buy orders |
 | SLTrackerFunction | Every 5 min, 8:30 AM–4:00 PM | `cron(*/5 3-10 ? * MON-FRI *)` | Check trailing SL, trigger exits |
 | DailyReportFunction | 3:35 PM | `cron(5 10 ? * MON-FRI *)` | Send P&L report to Telegram |
@@ -476,4 +475,5 @@ aws logs tail /aws/lambda/swingbot-trader --follow --region ap-south-1
 | Region | `ap-south-1` (Mumbai) |
 | Webhook URL | Printed in the `TelegramWebhookUrl` output after `sam deploy` — see [Register Webhook with Telegram](#register-webhook-with-telegram) |
 | DynamoDB tables | `swingbot_settings`, `swingbot_trades`, `swingbot_scan_results` |
+| Secrets | `swingbot/kite`, `swingbot/telegram` |
 | Secrets | `swingbot/kite`, `swingbot/telegram` |
