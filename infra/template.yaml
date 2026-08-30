@@ -22,6 +22,29 @@ Parameters:
 # ── Lambda Functions ──────────────────────────────────────────────────────────
 Resources:
 
+  # ── Kite Auto Login ─────────────────────────────────────────────────────────
+  KiteLoginFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      FunctionName: swingbot-kite-login
+      CodeUri: ../
+      Handler: lambda.kite_login.handler.handler
+      Description: Automated daily morning Zerodha Kite login
+      Role: !GetAtt SwingBotRole.Arn
+      Events:
+        LoginSchedule:
+          Type: Schedule
+          Properties:
+            # 7:45 AM IST = 2:15 AM UTC
+            Schedule: cron(15 2 ? * MON-FRI *)
+            RetryPolicy:
+              MaximumRetryAttempts: 1
+
+            Description: Daily Zerodha Kite login & token refresh
+            Enabled: true
+
   # ── Scanner ─────────────────────────────────────────────────────────────────
   ScannerFunction:
     Type: AWS::Serverless::Function
