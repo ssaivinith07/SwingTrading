@@ -39,41 +39,40 @@ class TestSetCapital:
 class TestCanOpenNewTrade:
     @patch("shared.capital.scan_open_trades", return_value=[])
     @patch("shared.capital.get_setting", return_value=5)   # max_positions=5
-    @patch("shared.capital.get_capital", return_value=10000.0)
+    @patch("shared.capital.get_capital", return_value=100000.0)
     def test_can_open_when_no_positions(self, *_):
         from shared.capital import can_open_new_trade
         assert can_open_new_trade(entry_price=500.0) is True
 
     @patch("shared.capital.scan_open_trades", return_value=[{} for _ in range(5)])
     @patch("shared.capital.get_setting", return_value=5)
-    @patch("shared.capital.get_capital", return_value=10000.0)
+    @patch("shared.capital.get_capital", return_value=100000.0)
     def test_cannot_open_at_max_positions(self, *_):
         from shared.capital import can_open_new_trade
         assert can_open_new_trade(entry_price=500.0) is False
 
     @patch("shared.capital.scan_open_trades", return_value=[
-        {"entry_price": 500.0, "quantity": 18},  # deployed = 9000
+        {"entry_price": 5000.0, "quantity": 19},  # deployed = 95000
     ])
     @patch("shared.capital.get_setting", return_value=5)
-    @patch("shared.capital.get_capital", return_value=10000.0)
+    @patch("shared.capital.get_capital", return_value=100000.0)
     def test_cannot_open_when_insufficient_capital(self, *_):
         from shared.capital import can_open_new_trade
-        # available = 10000 - 9000 = 1000
-        # entry=5000, qty=calculate_position_size(5000,10000)=1, cost=5000
-        # 5000 > 1000 → False
-        assert can_open_new_trade(entry_price=5000.0) is False
+        # available = 100000 - 95000 = 5000
+        # entry=50000, qty=0, cost=0 -> returns False
+        assert can_open_new_trade(entry_price=50000.0) is False
 
 
 class TestCalculatePositionSize:
     def test_standard_sizing(self):
         from shared.capital import calculate_position_size
-        # capital=10000, risk=2%, entry=500, sl=3% → qty=13
-        qty = calculate_position_size(500.0, 10000.0)
-        assert qty == 13
+        # capital=100000, risk=2%, entry=500, sl=3% → risk_qty=133, max_cost_cap=40 (20% cap)
+        qty = calculate_position_size(500.0, 100000.0)
+        assert qty == 40
 
     def test_zero_entry_returns_zero(self):
         from shared.capital import calculate_position_size
-        assert calculate_position_size(0.0, 10000.0) == 0
+        assert calculate_position_size(0.0, 100000.0) == 0
 
     def test_zero_capital_returns_zero(self):
         from shared.capital import calculate_position_size
@@ -81,4 +80,4 @@ class TestCalculatePositionSize:
 
     def test_negative_entry_returns_zero(self):
         from shared.capital import calculate_position_size
-        assert calculate_position_size(-100.0, 10000.0) == 0
+        assert calculate_position_size(-100.0, 100000.0) == 0

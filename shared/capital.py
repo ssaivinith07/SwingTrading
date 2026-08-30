@@ -58,7 +58,7 @@ def calculate_position_size(entry_price: float, capital: float | None = None) ->
     # Cap: single position can't exceed MAX_POSITION_SIZE_PCT% of TOTAL capital
     # (use total capital here, not available — this is a concentration limit,
     #  not an affordability check; affordability is handled in can_open_new_trade)
-    total_capital = get_capital()
+    total_capital = capital if capital is not None else get_capital()
     max_cost = total_capital * (MAX_POSITION_SIZE_PCT / 100)
     if entry_price > 0:
         max_qty_by_cost = int(max_cost / entry_price)
@@ -137,6 +137,9 @@ def can_open_new_trade(entry_price: float) -> bool:
 
     available = get_available_capital()
     qty = calculate_position_size(entry_price, available)
+    if qty <= 0:
+        logger.info("Calculated position size is 0 for entry %.2f — skipping new trade", entry_price)
+        return False
     cost = entry_price * qty
 
     if cost > available:

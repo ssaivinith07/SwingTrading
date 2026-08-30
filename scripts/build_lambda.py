@@ -25,14 +25,13 @@ FUNCTIONS = {
     "KiteProxyFunction":   "lambda/kite_proxy/handler.handler",
 }
 
-
 # Packages to install with --no-deps (prevents numba + llvmlite ~200MB bloat)
 NO_DEPS_PACKAGES = [
     "kiteconnect==5.0.1",
     "pandas_ta==0.4.71b0",
 ]
 
-# All other packages (installed normally)
+# Essential runtime packages only (keep uncompressed size well under 250MB limit)
 NORMAL_PACKAGES = [
     "six>=1.11.0",
     "requests>=2.31.0",
@@ -41,11 +40,9 @@ NORMAL_PACKAGES = [
     "python-dateutil>=2.6.1",
     "pandas>=2.3.2",
     "pyotp>=2.9.0",
+    "tqdm>=4.66.0",
 ]
 
-
-
-# Source directories to copy into each function package
 SOURCE_DIRS = ["lambda", "shared", "config"]
 
 
@@ -55,23 +52,38 @@ def run(cmd, **kwargs):
     return result
 
 
-def build_function(name: str):
-    func_dir = os.path.join(BUILD_DIR, name)
-    print(f"\n[{name}] Building into {func_dir}")
+def clean_dir(target_dir: str):
+    """Strip unnecessary cache and test files to optimize zip size."""
+    for root, dirs, files in os.walk(target_dir, topdown=False):
+        for name in dirs:
+            if name in ("__pycache__", "tests", "test", "testing"):
+                shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+        for name in files:
+            if name.endswith((".pyc", ".pyo", ".pyd")):
+                os.remove(os.path.join(root, name))
 
-    # Clean and recreate output dir
-    if os.path.exists(func_dir):
-        shutil.rmtree(func_dir)
-    os.makedirs(func_dir, exist_ok=True)
 
-    pip = [sys.executable, "-m", "pip", "install", "--target", func_dir, "--upgrade", "--quiet"]
+def build_shared_deps():
+    shared_deps = os.path.join(BUILD_DIR, "_shared_deps")
+    print(f"\nInstalling shared Linux dependencies into {shared_deps}...")
+    if os.path.exists(shared_deps):
+        shutil.rmtree(shared_deps)
+    os.makedirs(shared_deps, exist_ok=True)
 
-    # Install kiteconnect without its Windows-only / Twisted transitive deps
+    pip_flags = [
+        "--platform", "manylinux2014_x86_64",
+        "--implementation", "cp",
+        "--python-version", "3.12",
+        "--only-binary=:all:",
+        "--timeout", "120",
+        "--retries", "5",
+    ]
+    pip = [sys.executable, "-m", "pip", "install", "--target", shared_deps] + pip_flags + ["--upgrade", "--quiet"]
+
     for pkg in NO_DEPS_PACKAGES:
         run(pip + ["--no-deps", pkg])
 
-    # Patch kiteconnect/__init__.py to remove KiteTicker import (avoids needing Twisted)
-    kc_init = os.path.join(func_dir, "kiteconnect", "__init__.py")
+    kc_init = os.path.join(shared_deps, "kiteconnect", "__init__.py")
     if os.path.exists(kc_init):
         with open(kc_init, "r") as f:
             lines = f.readlines()
@@ -79,10 +91,20 @@ def build_function(name: str):
         with open(kc_init, "w") as f:
             f.writelines(new_lines)
 
-    # Install remaining dependencies normally
     run(pip + NORMAL_PACKAGES)
+    clean_dir(shared_deps)
+    return shared_deps
 
-    # Copy source code
+
+def build_function(name: str, shared_deps: str):
+    func_dir = os.path.join(BUILD_DIR, name)
+    print(f"[{name}] Packaging into {func_dir}")
+
+    if os.path.exists(func_dir):
+        shutil.rmtree(func_dir)
+
+    shutil.copytree(shared_deps, func_dir)
+
     for src in SOURCE_DIRS:
         src_path = os.path.join(ROOT, src)
         dst_path = os.path.join(func_dir, src)
@@ -90,31 +112,19 @@ def build_function(name: str):
             if os.path.exists(dst_path):
                 shutil.rmtree(dst_path)
             shutil.copytree(src_path, dst_path)
-            print(f"  Copied {src}/ → {func_dir}/{src}/")
 
+    clean_dir(func_dir)
     print(f"  [{name}] Done ✓")
 
 
 def write_build_toml():
     """Write a minimal build state file so sam deploy knows build is done."""
-    import json, hashlib, time
-
-    state = {
-        "version": "0.1",
-        "build_on_source": False,
-        "cached": False,
-        "build_graph": {},
-    }
-    state_dir = os.path.join(ROOT, ".aws-sam", "build")
-    state_path = os.path.join(ROOT, ".aws-sam", "build.toml")
     template_src = os.path.join(ROOT, "infra", "template.yaml")
     template_dst = os.path.join(BUILD_DIR, "template.yaml")
     
     with open(template_src, "r") as f:
         content = f.read()
 
-    # Rewrite generic CodeUri: ../ to function-specific build folders
-    # to avoid SAM zipping up the entire repository root (which includes venv)
     lines = content.splitlines()
     new_lines = []
     current_func = None
@@ -133,13 +143,15 @@ def write_build_toml():
 
 def main():
     print("=" * 60)
-    print("SwingBot Lambda Builder")
+    print("SwingBot Lambda Builder (Optimized Package Size)")
     print("=" * 60)
 
     os.makedirs(BUILD_DIR, exist_ok=True)
 
+    shared_deps = build_shared_deps()
+
     for name in FUNCTIONS:
-        build_function(name)
+        build_function(name, shared_deps)
 
     write_build_toml()
 
